@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Pong Ursina — Código por dentro</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #f2f5ff;
+      --muted: #9daac7;
+      --cyan: #45d9ff;
+      --pink: #ff5b9e;
+      --panel: rgba(15, 23, 47, .83);
+      --line: rgba(146, 177, 235, .17);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background:
+        radial-gradient(ellipse at 18% 12%, rgba(23, 112, 160, .22), transparent 38rem),
+        radial-gradient(ellipse at 88% 88%, rgba(139, 34, 91, .2), transparent 38rem),
+        #080b18;
+      display: grid;
+      place-items: center;
+      padding: clamp(14px, 3vw, 36px);
+    }
+    button { font: inherit; }
+    .deck {
+      width: min(100%, 1040px);
+      min-height: min(720px, calc(100vh - 40px));
+      display: flex;
+      flex-direction: column;
+      padding: clamp(22px, 4vw, 48px);
+      border: 1px solid rgba(126, 158, 219, .19);
+      border-radius: 28px;
+      background: linear-gradient(145deg, rgba(17, 26, 51, .96), rgba(9, 13, 29, .96));
+      box-shadow: 0 28px 90px rgba(0, 0, 0, .45), 0 0 65px rgba(37, 162, 210, .08);
+    }
+    .topline, .controls, .slide-meta, .score-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .topline { color: var(--muted); font-size: .76rem; letter-spacing: .16em; text-transform: uppercase; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-mark { width: 9px; height: 9px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 14px var(--cyan); }
+    .counter { font-variant-numeric: tabular-nums; letter-spacing: .08em; }
+    .progress { height: 3px; margin: 20px 0 0; overflow: hidden; border-radius: 4px; background: rgba(255,255,255,.08); }
+    .progress > span { display: block; width: 16.666%; height: 100%; background: linear-gradient(90deg, var(--cyan), var(--pink)); transition: width .25s ease; }
+    .stage { flex: 1; display: grid; align-items: center; padding: clamp(28px, 6vh, 58px) 0; }
+    .slide[hidden] { display: none; }
+    .eyebrow { margin: 0 0 14px; color: var(--cyan); font-size: .76rem; font-weight: 750; letter-spacing: .2em; text-transform: uppercase; }
+    h1, h2, p { margin-top: 0; }
+    h1 { max-width: 720px; margin-bottom: 18px; font-size: clamp(3rem, 9vw, 6.8rem); line-height: .9; letter-spacing: -.075em; }
+    h2 { max-width: 700px; margin-bottom: 18px; font-size: clamp(2.2rem, 5vw, 4.2rem); line-height: 1; letter-spacing: -.055em; }
+    .gradient { color: transparent; background: linear-gradient(100deg, #f8fbff 12%, #74e6ff 55%, #ff75b1 100%); background-clip: text; }
+    .lead { max-width: 650px; color: #c2cbe0; font-size: clamp(1.05rem, 2vw, 1.35rem); line-height: 1.65; }
+    .muted { color: var(--muted); line-height: 1.7; }
+    .hero-grid, .split { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: clamp(28px, 6vw, 76px); }
+    .hero-grid { grid-template-columns: 1.05fr .95fr; }
+    .tag { display: inline-flex; gap: 8px; align-items: center; margin-top: 18px; padding: 9px 13px; border: 1px solid rgba(69,217,255,.25); border-radius: 999px; color: #b7edff; background: rgba(69,217,255,.07); font-size: .82rem; }
+    .tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--pink); box-shadow: 0 0 10px var(--pink); }
+    .court {
+      position: relative; aspect-ratio: 1.42; overflow: hidden; border: 1px solid rgba(69,217,255,.72);
+      border-radius: 18px; background: linear-gradient(90deg, rgba(69,217,255,.06) 0 18%, transparent 18% 82%, rgba(255,91,158,.07) 82%);
+      box-shadow: inset 0 0 30px rgba(69,217,255,.07), 0 0 28px rgba(69,217,255,.12);
+    }
+    .court::before, .court::after { content: ""; position: absolute; left: 0; right: 0; height: 1px; background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
+    .court::before { top: 0; } .court::after { bottom: 0; }
+    .center-line { position: absolute; top: 0; bottom: 0; left: 50%; border-left: 2px dashed rgba(102,170,221,.55); }
+    .paddle { position: absolute; top: 35%; width: 8px; height: 30%; border-radius: 8px; }
+    .paddle.left { left: 8%; background: var(--cyan); box-shadow: 0 0 18px var(--cyan); }
+    .paddle.right { right: 8%; background: var(--pink); box-shadow: 0 0 18px var(--pink); }
+    .ball { position: absolute; top: 44%; left: 61%; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 0 18px #fff, 0 0 34px var(--cyan); }
+    .goal-label { position: absolute; bottom: 12px; color: #aab8d1; font-size: .66rem; letter-spacing: .12em; text-transform: uppercase; }
+    .goal-label.left { left: 8%; } .goal-label.right { right: 8%; }
+    .score-row { justify-content: center; margin-top: 18px; gap: 30px; font-size: .82rem; font-weight: 700; }
+    .score-row span:first-child { color: var(--cyan); } .score-row span:last-child { color: var(--pink); }
+    .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 28px; }
+    .card { padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+    .card h3 { margin: 0 0 8px; font-size: 1rem; }
+    .card p { margin: 0; color: var(--muted); line-height: 1.55; }
+    .key-list { display: grid; gap: 12px; margin: 26px 0 0; }
+    .key-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 13px 15px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.025); }
+    .key-row strong { font-size: .95rem; }
+    kbd { min-width: 78px; padding: 7px 10px; border: 1px solid rgba(148,173,218,.28); border-bottom-width: 3px; border-radius: 8px; color: #e7efff; background: #151d34; text-align: center; font: 700 .85rem ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .number { display: block; margin-bottom: 9px; color: var(--cyan); font-size: .72rem; font-weight: 800; letter-spacing: .16em; }
+    .steps { display: grid; gap: 12px; margin-top: 24px; }
+    .step { display: grid; grid-template-columns: 38px 1fr; align-items: start; gap: 14px; padding: 15px 16px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255,255,255,.025); }
+    .step b { display: grid; width: 32px; height: 32px; place-items: center; border-radius: 10px; color: #07101f; background: var(--cyan); }
+    .step p { margin: 2px 0 0; color: var(--muted); line-height: 1.5; }
+    .step strong { color: var(--ink); }
+    .terminal { display: inline-block; margin-top: 14px; padding: 14px 16px; border: 1px solid rgba(69,217,255,.25); border-radius: 12px; color: #b8f1ff; background: #050a14; font: .9rem ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+    .code-layout { display: grid; grid-template-columns: 1.05fr .95fr; align-items: center; gap: clamp(24px, 5vw, 58px); }
+    .code-window { overflow: hidden; border: 1px solid rgba(112,151,210,.24); border-radius: 16px; background: #070b16; box-shadow: 0 18px 44px rgba(0,0,0,.24); }
+    .code-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid rgba(112,151,210,.16); color: var(--muted); font-size: .73rem; }
+    .code-dots { display: flex; gap: 5px; }
+    .code-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--pink); }
+    .code-dots i:nth-child(2) { background: #ffd166; } .code-dots i:nth-child(3) { background: var(--cyan); }
+    .code-window pre { max-height: 340px; margin: 0; padding: 18px; overflow: auto; color: #d3def3; font: .78rem/1.7 ui-monospace, SFMono-Regular, Consolas, monospace; tab-size: 4; }
+    .code-window code { font: inherit; }
+    .code-window .comment { color: #8290a9; }
+    .code-window .accent { color: #72e3ff; }
+    .code-window .pink { color: #ff83b6; }
+    .code-note { display: grid; gap: 12px; margin-top: 20px; }
+    .code-note .card { padding: 16px 18px; }
+    .code-note .card h3 { color: #dfe9ff; }
+    .code-note .card p { font-size: .9rem; }
+    .mini-label { color: var(--cyan); font-size: .7rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+    .code-takeaway { margin-top: 18px; padding: 14px 16px; border-left: 2px solid var(--pink); border-radius: 0 10px 10px 0; color: #d3def3; background: rgba(255,91,158,.06); line-height: 1.55; }
+    .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 22px; color: var(--muted); font-size: .82rem; }
+    .flow span { padding: 8px 11px; border: 1px solid var(--line); border-radius: 9px; background: rgba(255,255,255,.03); }
+    .flow b { color: var(--pink); }
+    .slide-meta { color: var(--muted); font-size: .8rem; }
+    .controls { border-top: 1px solid var(--line); padding-top: 20px; }
+    .nav-buttons { display: flex; gap: 10px; }
+    .nav-button, .dot {
+      border: 1px solid rgba(151,177,223,.22); color: var(--ink); background: rgba(255,255,255,.035); cursor: pointer;
+    }
+    .nav-button { min-width: 112px; padding: 11px 15px; border-radius: 11px; }
+    .nav-button:hover:not(:disabled), .dot:hover { border-color: rgba(69,217,255,.6); background: rgba(69,217,255,.08); }
+    .nav-button:disabled { opacity: .42; cursor: not-allowed; }
+    .dots { display: flex; gap: 7px; }
+    .dot { width: 9px; height: 9px; padding: 0; border-radius: 99px; }
+    .dot[aria-current="true"] { width: 24px; border-color: transparent; background: linear-gradient(90deg, var(--cyan), var(--pink)); }
+    :focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+    @media (max-width: 700px) {
+      .deck { min-height: calc(100vh - 28px); padding: 22px; border-radius: 20px; }
+      .hero-grid, .split, .code-layout { grid-template-columns: 1fr; }
+      .court { max-width: 520px; width: 100%; justify-self: center; }
+      .cards { grid-template-columns: 1fr; }
+      .nav-button { min-width: 0; }
+      .dots { gap: 5px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <main class="deck" aria-label="Presentación del código de Pong Ursina">
+    <header>
+      <div class="topline">
+        <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span>Lectura guiada · main.py</span></div>
+        <span class="counter" id="counter">01 / 06</span>
+      </div>
+      <div class="progress" role="progressbar" aria-label="Progreso de la presentación" aria-valuemin="1" aria-valuemax="6" aria-valuenow="1">
+        <span id="progress"></span>
+      </div>
+    </header>
+
+    <div class="stage" aria-live="polite">
+      <section class="slide" aria-labelledby="title-slide">
+        <div class="hero-grid">
+          <div>
+            <p class="eyebrow">Recorrido por el código</p>
+            <h1 id="title-slide"><span class="gradient">PONG</span><br>POR DENTRO</h1>
+            <p class="lead">Cómo <code>main.py</code> convierte unas entidades, un bucle de actualización y unas reglas de colisión en un Pong para dos jugadores.</p>
+            <span class="tag">Python · Ursina · Panda3D</span>
+          </div>
+          <div>
+            <div class="code-window" aria-label="Vista de código Python">
+              <div class="code-header"><span class="code-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>main.py</span></div>
+              <pre><code><span class="comment"># El ciclo principal del juego</span>
+def update():
+    <span class="accent">ball.x</span> += reset_ball.vx * time.dt
+    ball.y += reset_ball.vy * time.dt
+
+    <span class="pink">if</span> ball.y &gt; FIELD_HALF_HEIGHT:
+        reset_ball.vy = -abs(reset_ball.vy)
+
+reset_ball()
+app.run()</code></pre>
+            </div>
+            <div class="flow" aria-label="Estructura general"><span>Escena</span><b>→</b><span>update()</span><b>→</b><span>Colisiones</span><b>→</b><span>Marcador</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" aria-labelledby="scene-title" hidden>
+        <div class="code-layout">
+          <div>
+            <p class="eyebrow">01 · Arranque y configuración</p>
+            <h2 id="scene-title">Primero se prepara la escena.</h2>
+            <p class="muted">El módulo crea la aplicación, ajusta la ventana y define las constantes que comparten dibujo y lógica.</p>
+            <div class="code-takeaway">La cámara ortográfica mantiene una vista 2D; los límites de la cancha se reutilizan después para los rebotes y los goles.</div>
+          </div>
+          <div class="code-window">
+            <div class="code-header"><span class="code-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>configuración · main.py</span></div>
+            <pre><code>app = Ursina(borderless=True)
+window.title = <span class="accent">"Pong"</span>
+window.fullscreen = True
+window.color = color.rgb32(8, 8, 20)
+
+camera.orthographic = True
+camera.fov = 10
+
+FIELD_HALF_WIDTH = 8.25
+FIELD_HALF_HEIGHT = 4.25
+WINNING_SCORE = 10</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" aria-labelledby="entities-title" hidden>
+        <div class="code-layout">
+          <div>
+            <p class="eyebrow">02 · Entidades</p>
+            <h2 id="entities-title">Los objetos son entidades.</h2>
+            <p class="muted">Pala, pelota y elementos de la cancha se crean con <code>Entity</code>. El modelo <code>quad</code> dibuja un rectángulo; color, escala y posición definen su aspecto.</p>
+            <div class="code-note">
+              <article class="card"><h3>Estado inicial</h3><p><code>score_left</code>, <code>score_right</code> y <code>ball_active</code> guardan el estado de la partida.</p></article>
+              <article class="card"><h3>Interfaz</h3><p><code>Text</code> muestra los puntos y las instrucciones; el código los actualiza al marcar.</p></article>
+            </div>
+          </div>
+          <div class="code-window">
+            <div class="code-header"><span class="code-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>creación de una pala</span></div>
+            <pre><code>left_paddle = Entity(
+    model=<span class="accent">"quad"</span>,
+    color=color.rgb32(51, 204, 255),
+    scale=(0.25, 1.5),
+    position=(-7, 0),
+)
+
+ball = Entity(
+    model=<span class="accent">"quad"</span>,
+    color=color.white,
+    scale=(0.35, 0.35),
+)</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" aria-labelledby="update-title" hidden>
+        <div class="code-layout">
+          <div>
+            <p class="eyebrow">03 · Bucle de actualización</p>
+            <h2 id="update-title"><code>update()</code> avanza el juego.</h2>
+            <p class="muted">Ursina llama a esta función cada fotograma. Lee las teclas, mueve las palas y actualiza la posición de la pelota.</p>
+            <div class="code-note">
+              <article class="card"><h3>Ritmo y controles</h3><p>P1 usa W/S y P2 las flechas. Multiplicar por <code>time.dt</code> mantiene la velocidad estable aunque cambien los fotogramas por segundo.</p></article>
+              <article class="card"><h3>Límites de las palas</h3><p><code>min</code> y <code>max</code> mantienen cada pala dentro de la cancha.</p></article>
+            </div>
+          </div>
+          <div class="code-window">
+            <div class="code-header"><span class="code-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>fragmento de update()</span></div>
+            <pre><code>paddle_speed = 7
+
+if held_keys[<span class="accent">"w"</span>]:
+    left_paddle.y += paddle_speed * time.dt
+if held_keys[<span class="accent">"s"</span>]:
+    left_paddle.y -= paddle_speed * time.dt
+
+left_paddle.y = max(
+    -3.75,
+    min(3.75, left_paddle.y)
+)
+
+ball.x += reset_ball.vx * time.dt
+ball.y += reset_ball.vy * time.dt</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" aria-labelledby="collision-title" hidden>
+        <div class="code-layout">
+          <div>
+            <p class="eyebrow">04 · Rebotes y colisiones</p>
+            <h2 id="collision-title">La colisión cambia la trayectoria.</h2>
+            <p class="muted">Primero se comprueba que la pelota se acerque a la pala. Después se mide si sus alturas coinciden.</p>
+            <div class="code-note">
+              <article class="card"><h3>Rebote vertical</h3><p>Al superar el borde superior o inferior, se invierte el signo de la velocidad vertical.</p></article>
+              <article class="card"><h3>Ángulo según el impacto</h3><p><code>offset</code> mide dónde tocó la pelota respecto al centro de la pala.</p></article>
+            </div>
+          </div>
+          <div class="code-window">
+            <div class="code-header"><span class="code-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>colisión con la pala</span></div>
+            <pre><code>if moving_toward_paddle and \
+        abs(ball.x - paddle.x) &lt; 0.32:
+    if abs(ball.y - paddle.y) &lt; 0.92:
+        offset = (ball.y - paddle.y) / 0.75
+        reset_ball.vx = (
+            abs(reset_ball.vx)
+            if paddle == left_paddle
+            else -abs(reset_ball.vx)
+        )
+        reset_ball.vy = 5.2 * offset</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" aria-labelledby="reset-title" hidden>
+        <div class="code-layout">
+          <div>
+            <p class="eyebrow">05 · Puntuación y ciclo de vida</p>
+            <h2 id="reset-title">Marcar, reiniciar, jugar otra vez.</h2>
+            <p class="muted">Cuando la pelota cruza un extremo, se suma un punto. Al alcanzar <code>WINNING_SCORE</code>, <code>reset_game()</code> limpia el estado completo.</p>
+            <div class="code-note">
+              <article class="card"><h3>Funciones con una tarea</h3><p><code>reset_ball()</code> centra y relanza la pelota; <code>reset_game()</code> también pone a cero el marcador y las palas.</p></article>
+              <article class="card"><h3>Arranque del programa</h3><p>Al final, <code>reset_ball()</code> prepara la primera jugada y <code>app.run()</code> inicia el bucle de Ursina.</p></article>
+            </div>
+          </div>
+          <div>
+            <div class="code-window">
+              <div class="code-header"><span class="code-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>condición de victoria · main.py</span></div>
+              <pre><code>if score_left &gt;= WINNING_SCORE:
+    reset_game()
+else:
+    reset_ball(direction=-1)
+
+def reset_game():
+    global score_left, score_right
+    score_left = 0
+    score_right = 0
+    left_paddle.y = 0
+    right_paddle.y = 0
+    reset_ball()</code></pre>
+            </div>
+            <div class="terminal" aria-label="Comando para iniciar el juego">.\.venv\Scripts\python.exe main.py</div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="controls">
+      <div class="slide-meta"><span>← → para navegar</span><span id="live-status" class="sr-only" aria-live="polite">Diapositiva 1 de 6</span></div>
+      <nav class="dots" aria-label="Ir a una diapositiva">
+        <button class="dot" type="button" aria-label="Diapositiva 1" aria-current="true"></button>
+        <button class="dot" type="button" aria-label="Diapositiva 2" aria-current="false"></button>
+        <button class="dot" type="button" aria-label="Diapositiva 3" aria-current="false"></button>
+        <button class="dot" type="button" aria-label="Diapositiva 4" aria-current="false"></button>
+        <button class="dot" type="button" aria-label="Diapositiva 5" aria-current="false"></button>
+        <button class="dot" type="button" aria-label="Diapositiva 6" aria-current="false"></button>
+      </nav>
+      <div class="nav-buttons">
+        <button class="nav-button" id="previous" type="button" disabled>← Anterior</button>
+        <button class="nav-button" id="next" type="button">Siguiente →</button>
+      </div>
+    </footer>
+  </main>
+  <script>
+    const slides = [...document.querySelectorAll(".slide")];
+    const dots = [...document.querySelectorAll(".dot")];
+    const previous = document.querySelector("#previous");
+    const next = document.querySelector("#next");
+    const counter = document.querySelector("#counter");
+    const progress = document.querySelector("#progress");
+    const progressBar = document.querySelector(".progress");
+    const liveStatus = document.querySelector("#live-status");
+    let current = 0;
+
+    function showSlide(index) {
+      current = Math.max(0, Math.min(index, slides.length - 1));
+      slides.forEach((slide, i) => { slide.hidden = i !== current; });
+      dots.forEach((dot, i) => { dot.setAttribute("aria-current", String(i === current)); });
+      previous.disabled = current === 0;
+      next.disabled = current === slides.length - 1;
+      counter.textContent = `${String(current + 1).padStart(2, "0")} / ${String(slides.length).padStart(2, "0")}`;
+      progress.style.width = `${((current + 1) / slides.length) * 100}%`;
+      progressBar.setAttribute("aria-valuenow", String(current + 1));
+      liveStatus.textContent = `Diapositiva ${current + 1} de ${slides.length}`;
+    }
+
+    previous.addEventListener("click", () => showSlide(current - 1));
+    next.addEventListener("click", () => showSlide(current + 1));
+    dots.forEach((dot, i) => dot.addEventListener("click", () => showSlide(i)));
+    document.addEventListener("keydown", (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.key === "ArrowRight") showSlide(current + 1);
+      if (event.key === "ArrowLeft") showSlide(current - 1);
+      if (event.key === "Home") showSlide(0);
+      if (event.key === "End") showSlide(slides.length - 1);
+    });
+  </script>
+</body>
+</html>

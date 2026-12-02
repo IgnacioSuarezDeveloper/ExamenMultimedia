@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "initialization": "module",
+  "canvases": [
+    {
+      "id": "pong-ursina-presentation",
+      "displayName": "Pong Ursina — Código por dentro",
+      "description": "Recorrido guiado por el código de Pong en Python con Ursina: escena, entidades, actualización, colisiones y reinicio."
+    }
+  ]
+}
